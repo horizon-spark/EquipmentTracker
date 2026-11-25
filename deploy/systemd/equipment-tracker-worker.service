@@ -1,0 +1,19 @@
+[Unit]
+Description=EquipmentTracker queue worker
+After=network-online.target equipment-tracker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/equipment-tracker
+ExecStart=/usr/bin/php /var/www/equipment-tracker/artisan queue:work --sleep=1 --tries=3 --timeout=120 --max-time=3600
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=equipment-tracker-worker
+
+[Install]
+WantedBy=multi-user.target

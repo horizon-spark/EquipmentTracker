@@ -371,6 +371,24 @@ tests/Feature/                       # feature-тесты
 routes/web.php                       # редирект / -> /admin
 ```
 
+## Запуск на VM (Debian 13, systemd)
+
+Для автозапуска на виртуальной машине добавлены unit-файлы:
+
+- `deploy/systemd/equipment-tracker.service` — веб-приложение;
+- `deploy/systemd/equipment-tracker-worker.service` — воркер очереди, если используется `QUEUE_CONNECTION=database`.
+
+Подробная инструкция: [`deploy/systemd/README.md`](deploy/systemd/README.md).
+
+Кратко:
+
+```bash
+sudo cp deploy/systemd/equipment-tracker.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now equipment-tracker
+sudo systemctl status equipment-tracker
+```
+
 ## Полезные команды
 
 ```bash

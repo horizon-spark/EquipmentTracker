@@ -1,0 +1,20 @@
+[Unit]
+Description=EquipmentTracker (Laravel)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/equipment-tracker
+ExecStart=/usr/bin/php /var/www/equipment-tracker/artisan serve --host=0.0.0.0 --port=8000
+Restart=always
+RestartSec=3
+Environment=PHP_CLI_SERVER_WORKERS=4
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=equipment-tracker
+
+[Install]
+WantedBy=multi-user.target
