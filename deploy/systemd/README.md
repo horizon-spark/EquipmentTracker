@@ -41,11 +41,80 @@ ls /etc/php      # запомните версию, она понадобитс�
 node -v         # Vite 8 требует Node ^20.19 или >=22.12
 ```
 
-Если в Debian 13 доступен PHP 8.4, ставьте пакеты `php8.4-*` явно. Если Node слишком старый, соберите assets на другой машине и скопируйте `public/build` (см. `BUILD_ASSETS` в разделе 10).
+Если в Debian 13 доступен PHP 8.4, ставьте пакеты `php8.4-*` явно. Если Node слишком старый, соберите assets на другой машине и скопируйте `public/build` (см. `BUILD_ASSETS` в разделе 11).
 
 ---
 
-## 2. Код и пользователь
+## 2. Параметры VM и php-fpm
+
+Графический интерфейс серверу не нужен: приложение открывают с другого устройства в сети, а на VM работают только SSH, Caddy и php-fpm.
+
+### Размеры
+
+| Ресурс | Минимум | Комфортно | Зачем |
+|---|---|---|---|
+| vCPU | 1 | 2 | второй ускоряет `composer install` и `npm run build` |
+| RAM | 1 ГБ | 2 ГБ | см. ниже |
+| Диск | 10 ГБ | 16 ГБ | система, `vendor`, база и 30 дней бэкапов |
+
+Ориентировочное потребление в простое: Debian без GUI — 120–200 МБ, Caddy — около 30 МБ, php-fpm master и пара воркеров — около 100 МБ, SQLite — единицы мегабайт.
+
+`composer install` и особенно `npm run build` кратковременно требуют 1–2 ГБ. Если собирать фронтенд на сервере, добавьте 1–2 ГБ swap. Если собирать в CI и привозить `public/build` (`BUILD_ASSETS=0`), хватит 1 ГБ.
+
+### Установка без GUI
+
+При установке Debian 13 netinst снимите все задачи, кроме `SSH server` и `standard system utilities`. Если GUI уже установлен, его можно отключить без переустановки:
+
+```bash
+sudo systemctl set-default multi-user.target
+sudo systemctl disable --now gdm3    # или lightdm / sddm
+```
+
+Перед удалением десктопных пакетов (`apt purge`) сделайте снапшот VM.
+
+SSH настройте по ключам, без пароля:
+
+```bash
+# /etc/ssh/sshd_config.d/no-password.conf
+PasswordAuthentication no
+```
+
+```bash
+sudo systemctl reload ssh
+```
+
+### Сеть
+
+VM должна быть в bridged-режиме: при NAT из локальной сети её не видно, и доступ останется только через проброс портов на хосте. Проверка:
+
+```bash
+ip -4 addr show      # адрес из подсети офиса, а не 10.0.2.15 из VirtualBox NAT
+```
+
+Правила `ufw` для доступа из LAN — в разделе 9.
+
+### php-fpm для одного пользователя
+
+Штатный пул держит воркеры постоянно. Для персонального приложения выгоднее создавать их только на время запроса — в `/etc/php/8.4/fpm/pool.d/www.conf`:
+
+```ini
+pm = ondemand
+pm.max_children = 5
+pm.process_idle_timeout = 10s
+pm.max_requests = 500
+```
+
+```bash
+sudo systemctl reload php8.4-fpm
+```
+
+Если версия PHP другая, поправьте путь: `ls /etc/php`.
+
+Debian 13 без GUI для такого приложения достаточно лёгкий. Переходить на Alpine или другой «лёгкий» дистрибутив смысла нет: экономия в десятки мегабайт не окупает проблемы с пакетами PHP.
+
+---
+
+## 3. Код и пользователь
 
 ```bash
 sudo mkdir -p /var/www/equipment-tracker
@@ -63,7 +132,7 @@ newgrp www-data        # или выйдите из сессии и зайдит
 
 ---
 
-## 3. Данные и окружение
+## 4. Данные и окружение
 
 Каталог с базой:
 
@@ -104,7 +173,7 @@ sudo ln -s /etc/equipment-tracker/.env .env
 
 ---
 
-## 4. Зависимости и сборка
+## 5. Зависимости и сборка
 
 ```bash
 composer install --no-dev --optimize-autoloader
@@ -117,7 +186,7 @@ npm run build
 
 ---
 
-## 5. Права
+## 6. Права
 
 php-fpm работает от `www-data`, деплой — от вашего пользователя. Настройте общую группу:
 
@@ -130,7 +199,7 @@ sudo chmod -R g+ws storage bootstrap/cache
 
 ---
 
-## 6. Схема A: Caddy + php-fpm
+## 7. Схема A: Caddy + php-fpm
 
 Скопируйте Caddyfile и поправьте в нём путь к сокету php-fpm (`php8.4-fpm.sock`, если у вас PHP 8.4):
 
@@ -151,11 +220,11 @@ sudo systemctl enable caddy
 ls -l /run/php/php8.4-fpm.sock     # srw-rw---- www-data www-data
 ```
 
-Сайт слушает порт 80 на всех интерфейсах. Ограничение доступа — в разделе 8. При необходимости привяжите Caddy к конкретному адресу, добавив в блок сайта строку `bind 192.168.1.50`.
+Сайт слушает порт 80 на всех интерфейсах. Ограничение доступа — в разделе 9. При необходимости привяжите Caddy к конкретному адресу, добавив в блок сайта строку `bind 192.168.1.50`.
 
 ---
 
-## 7. Ключ и администратор
+## 8. Ключ и администратор
 
 ```bash
 sudo -u www-data php artisan key:generate
@@ -168,7 +237,7 @@ sudo -u www-data php artisan tinker --execute='\App\Models\User::updateOrCreate(
 
 ---
 
-## 8. Доступ только из локальной сети
+## 9. Доступ только из локальной сети
 
 ```bash
 sudo ufw allow 22/tcp
@@ -196,7 +265,7 @@ curl -I http://127.0.0.1:8000/up
 
 ---
 
-## 9. Резервные копии
+## 10. Резервные копии
 
 ```bash
 sudo install -d -m 700 -o www-data -g www-data /var/backups/equipment-tracker
@@ -233,7 +302,7 @@ sudo systemctl start php8.4-fpm
 
 ---
 
-## 10. Обновление
+## 11. Обновление
 
 ```bash
 cd /var/www/equipment-tracker
@@ -263,7 +332,7 @@ sudo -u www-data php artisan optimize
 
 ---
 
-## 11. Откат
+## 12. Откат
 
 Код:
 
@@ -277,11 +346,11 @@ sudo systemctl reload php8.4-fpm
 
 Для схемы B вместо перезагрузки php-fpm: `sudo systemctl restart equipment-tracker && sudo -u www-data php artisan up`.
 
-База откатывается только вручную из бэкапа (раздел 9): код и данные теперь живут отдельно, и `git reset` их не трогает.
+База откатывается только вручную из бэкапа (раздел 10): код и данные теперь живут отдельно, и `git reset` их не трогает.
 
 ---
 
-## 12. Схема B: только `artisan serve`
+## 13. Схема B: только `artisan serve`
 
 ```bash
 sudo cp deploy/systemd/equipment-tracker.service /etc/systemd/system/
@@ -296,7 +365,7 @@ sudo systemctl status equipment-tracker
 APP_URL=http://192.168.1.50:8000
 ```
 
-Порт открывается в разделе 8. Отдельный воркер нужен только при `QUEUE_CONNECTION=database`:
+Порт открывается в разделе 9. Отдельный воркер нужен только при `QUEUE_CONNECTION=database`:
 
 ```bash
 sudo cp deploy/systemd/equipment-tracker-worker.service /etc/systemd/system/
@@ -308,7 +377,7 @@ sudo systemctl enable --now equipment-tracker-worker
 
 ---
 
-## 13. HTTPS внутри локальной сети (опционально)
+## 14. HTTPS внутри локальной сети (опционально)
 
 Если пароль по HTTP в LAN не устраивает, Caddy умеет выпускать сертификат от собственного внутреннего CA:
 
@@ -321,7 +390,7 @@ sudo systemctl enable --now equipment-tracker-worker
 
 ---
 
-## 14. Если не запускается
+## 15. Если не запускается
 
 1. Конфигурация приложения:
 
