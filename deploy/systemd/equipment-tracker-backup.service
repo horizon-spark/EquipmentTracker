@@ -1,0 +1,17 @@
+[Unit]
+Description=EquipmentTracker: резервная копия SQLite
+After=network.target
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/equipment-tracker
+ExecStart=/bin/bash /var/www/equipment-tracker/deploy/backup.sh
+Nice=10
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=-/var/backups/equipment-tracker -/var/lib/equipment-tracker

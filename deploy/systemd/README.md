@@ -1,31 +1,51 @@
-# Запуск EquipmentTracker на Debian 13 (systemd)
+# Запуск EquipmentTracker на Debian 13 (локальная сеть)
 
-Инструкция для одной виртуальной машины и одного пользователя. Приложение запускается через `php artisan serve` под systemd, без Nginx и прокси.
+Инструкция для одной виртуальной машины и одного пользователя. Приложение доступно только из локальной сети, без публичного интернета.
 
-## 1. Установка пакетов
+Есть две схемы на выбор:
+
+| Схема | Когда подходит |
+|---|---|
+| **A. Caddy + php-fpm** (рекомендуется) | Постоянная работа. Быстрее, нормальная отдача статики, таймауты, отдельный access-log. |
+| **B. `artisan serve` под systemd** | Нужно поднять за 5 минут и не хочется ставить php-fpm. Для одного пользователя в LAN работоспособно, но это dev-сервер. |
+
+Общий принцип раскладки:
+
+```text
+/var/www/equipment-tracker     код (git)
+/var/lib/equipment-tracker     SQLite-база
+/etc/equipment-tracker         .env с APP_KEY
+/var/backups/equipment-tracker резервные копии
+```
+
+Код и данные разделены: обновление, откат и `git clean` не касаются базы.
+
+---
+
+## 1. Пакеты
 
 ```bash
 sudo apt update
 
 sudo apt install -y \
-    php-cli php-sqlite3 php-mbstring php-xml php-curl php-zip php-intl \
-    composer git unzip nodejs npm
+    php-cli php-fpm php-sqlite3 php-mbstring php-xml php-curl php-zip php-intl \
+    sqlite3 caddy composer git unzip nodejs npm
 ```
 
 Проверьте версии:
 
 ```bash
 php -v          # нужен PHP 8.3 или новее
-composer -V
+systemctl list-units --type=service 'php*-fpm*'
+ls /etc/php      # запомните версию, она понадобится в Caddyfile
 node -v         # Vite 8 требует Node ^20.19 или >=22.12
-npm -v
 ```
 
-Если в Debian 13 доступен PHP 8.4, можно явно поставить пакеты `php8.4-cli`, `php8.4-sqlite3` и остальные. Если Node слишком старый, установите Node 22 через NodeSource или соберите assets на другой машине и скопируйте `public/build`.
+Если в Debian 13 доступен PHP 8.4, ставьте пакеты `php8.4-*` явно. Если Node слишком старый, соберите assets на другой машине и скопируйте `public/build` (см. `BUILD_ASSETS` в разделе 10).
 
-## 2. Размещение проекта
+---
 
-Команды ниже выполняются от обычного пользователя, который будет владельцем кода. Позже права на `storage`, `bootstrap/cache`, `database` и `.env` передадим пользователю `www-data`, под которым работает сервис.
+## 2. Код и пользователь
 
 ```bash
 sudo mkdir -p /var/www/equipment-tracker
@@ -33,84 +53,250 @@ sudo chown "$USER":"$USER" /var/www/equipment-tracker
 
 git clone <URL-репозитория> /var/www/equipment-tracker
 cd /var/www/equipment-tracker
+
+# Чтобы деплой-пользователь мог писать туда же, куда пишет php-fpm
+sudo usermod -aG www-data "$USER"
+newgrp www-data        # или выйдите из сессии и зайдите снова
 ```
 
-Если репозиторий уже скопирован в другое место, поправьте путь в systemd-юнитах.
+Для приватного репозитория деплой-пользователю нужен доступ к `git fetch`: SSH deploy key или token в credential helper. `deploy/deploy.sh` выполняется на самой VM, не на рабочей машине.
 
-## 3. Зависимости и окружение
+---
+
+## 3. Данные и окружение
+
+Каталог с базой:
+
+```bash
+sudo install -d -m 750 -o www-data -g www-data /var/lib/equipment-tracker
+
+# Новая установка
+sudo touch /var/lib/equipment-tracker/database.sqlite
+
+# Или перенос уже существующей базы
+# sudo mv database/database.sqlite /var/lib/equipment-tracker/database.sqlite
+
+sudo chown www-data:www-data /var/lib/equipment-tracker/database.sqlite
+sudo chmod 660 /var/lib/equipment-tracker/database.sqlite
+```
+
+`.env` выносим из каталога кода и подключаем симлинком:
+
+```bash
+sudo install -d -m 750 -o www-data -g www-data /etc/equipment-tracker
+sudo install -m 640 -o www-data -g www-data \
+    deploy/env.production.example /etc/equipment-tracker/.env
+
+sudo ln -sfn /etc/equipment-tracker/.env .env
+sudo -e /etc/equipment-tracker/.env      # поправьте APP_URL
+```
+
+Если `.env` уже существует, перенесите его вместо копирования шаблона:
+
+```bash
+sudo mv .env /etc/equipment-tracker/.env
+sudo chown www-data:www-data /etc/equipment-tracker/.env
+sudo chmod 640 /etc/equipment-tracker/.env
+sudo ln -s /etc/equipment-tracker/.env .env
+```
+
+`APP_URL` должен совпадать с тем адресом, по которому открывают приложение: `http://192.168.1.50` для схемы A или `http://192.168.1.50:8000` для схемы B.
+
+---
+
+## 4. Зависимости и сборка
 
 ```bash
 composer install --no-dev --optimize-autoloader
-
-cp .env.example .env
-php artisan key:generate
 
 npm install
 npm run build
 ```
 
-Создайте базу SQLite и примените миграции:
+`public/build` и `vendor` в git не входят — после `git pull` их нужно собирать заново (для схемы A это делает `deploy/deploy.sh`).
+
+---
+
+## 5. Права
+
+php-fpm работает от `www-data`, деплой — от вашего пользователя. Настройте общую группу:
 
 ```bash
-touch database/database.sqlite
-php artisan migrate --force
+sudo chgrp -R www-data storage bootstrap/cache
+sudo chmod -R g+ws storage bootstrap/cache
 ```
 
-Отредактируйте `.env`:
+Бит `s` на каталогах заставляет новые файлы наследовать группу `www-data`, поэтому оба пользователя смогут писать в кеш и логи.
 
-```dotenv
-APP_ENV=production
-APP_DEBUG=false
-APP_URL=http://192.168.1.50:8000
+---
 
-DB_CONNECTION=sqlite
-QUEUE_CONNECTION=sync
+## 6. Схема A: Caddy + php-fpm
+
+Скопируйте Caddyfile и поправьте в нём путь к сокету php-fpm (`php8.4-fpm.sock`, если у вас PHP 8.4):
+
+```bash
+sudo cp deploy/caddy/Caddyfile /etc/caddy/Caddyfile
+sudo -e /etc/caddy/Caddyfile
+
+sudo caddy validate --config /etc/caddy/Caddyfile
 ```
 
-`APP_URL` замените на реальный IP или домен виртуальной машины.
+Caddy работает от пользователя `caddy` и должен иметь доступ к сокету php-fpm:
 
-### Вариант с очередью
+```bash
+sudo usermod -aG www-data caddy
+sudo systemctl restart caddy
+sudo systemctl enable caddy
 
-`QUEUE_CONNECTION=sync` означает, что импорт и экспорт выполняются сразу в запросе — для одного пользователя этого достаточно, отдельный воркер не нужен.
-
-Если хотите фоновую обработку:
-
-```dotenv
-QUEUE_CONNECTION=database
+ls -l /run/php/php8.4-fpm.sock     # srw-rw---- www-data www-data
 ```
 
-и установите `equipment-tracker-worker.service` из шага 5.
+Сайт слушает порт 80 на всех интерфейсах. Ограничение доступа — в разделе 8. При необходимости привяжите Caddy к конкретному адресу, добавив в блок сайта строку `bind 192.168.1.50`.
 
-## 4. Создание администратора
+---
+
+## 7. Ключ и администратор
+
+```bash
+sudo -u www-data php artisan key:generate
+sudo -u www-data php artisan migrate --force
+
+sudo -u www-data php artisan tinker --execute='\App\Models\User::updateOrCreate(["email" => "admin@example.com"], ["name" => "Администратор", "password" => \Illuminate\Support\Facades\Hash::make("СМЕНИТЕ_ПАРОЛЬ")]);'
+```
+
+Замените e-mail и пароль. `APP_KEY` после этого не меняйте: его смена ломает сессии и Livewire-снапшоты. Копия ключа хранится в бэкапе `.env`.
+
+---
+
+## 8. Доступ только из локальной сети
+
+```bash
+sudo ufw allow 22/tcp
+sudo ufw allow from 192.168.0.0/16 to any port 80 proto tcp
+# для схемы B:
+# sudo ufw allow from 192.168.0.0/16 to any port 8000 proto tcp
+
+sudo ufw enable
+sudo ufw status verbose
+```
+
+Подставьте свою подсеть. Не открывайте эти порты в интернет: HTTPS и защита от перебора здесь не настроены, а пароль по HTTP передаётся открытым текстом внутри LAN.
+
+Проверка:
+
+```bash
+curl -I http://127.0.0.1/up
+```
+
+Для схемы B:
+
+```bash
+curl -I http://127.0.0.1:8000/up
+```
+
+---
+
+## 9. Резервные копии
+
+```bash
+sudo install -d -m 700 -o www-data -g www-data /var/backups/equipment-tracker
+
+sudo cp deploy/systemd/equipment-tracker-backup.* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now equipment-tracker-backup.timer
+
+# Проверить сразу, не дожидаясь ночи
+sudo systemctl start equipment-tracker-backup.service
+sudo journalctl -u equipment-tracker-backup.service -n 20 --no-pager
+ls -lh /var/backups/equipment-tracker
+```
+
+Таймер запускается ежедневно около 03:30 и хранит копии 30 дней. Скрипт делает согласованный снимок через `sqlite3 .backup` (не `cp`), проверяет `PRAGMA integrity_check` и сохраняет рядом `.env` с `APP_KEY`.
+
+Копии лежат на той же VM. Раз в неделю забирайте их наружу, например:
+
+```bash
+rsync -a /var/backups/equipment-tracker/ backup-host:/backups/equipment-tracker/
+```
+
+Восстановление:
+
+```bash
+sudo systemctl stop php8.4-fpm
+sudo install -m 660 -o www-data -g www-data \
+    /var/backups/equipment-tracker/database-20261202-033000.sqlite \
+    /var/lib/equipment-tracker/database.sqlite
+sudo systemctl start php8.4-fpm
+```
+
+Если менялся `.env`, верните и его из соответствующего файла `env-*`.
+
+---
+
+## 10. Обновление
 
 ```bash
 cd /var/www/equipment-tracker
-
-php artisan tinker --execute='\App\Models\User::updateOrCreate(["email" => "admin@example.com"], ["name" => "Администратор", "password" => \Illuminate\Support\Facades\Hash::make("СМЕНИТЕ_ПАРОЛЬ")]);'
+./deploy/deploy.sh
 ```
 
-Замените e-mail и пароль. После первого входа пароль можно сменить в профиле.
+Скрипт по шагам: бэкап базы → режим обслуживания → `git reset --hard` на `origin/main` → `composer install` → `npm install && npm run build` → миграции → оптимизация → перезагрузка php-fpm → выход из обслуживания → проверка `/up`. При любой ошибке приложение автоматически возвращается в рабочий режим.
 
-## 5. Установка systemd-сервиса
+`git reset --hard` отбрасывает локальные правки в каталоге кода — не редактируйте файлы проекта на VM, все изменения идут через репозиторий.
+
+Переменные можно переопределить:
+
+```bash
+GIT_REF=v1.2.0 ./deploy/deploy.sh          # конкретный тег или коммит
+BUILD_ASSETS=0 ./deploy/deploy.sh          # public/build уже собран в CI
+HEALTH_URL=http://127.0.0.1:8000/up \
+    FPM_SERVICE=none ./deploy/deploy.sh    # схема B
+```
+
+Если assets собираются в CI, положите `public/build` рядом с кодом и запускайте с `BUILD_ASSETS=0` — тогда на VM не нужны Node и `node_modules`.
+
+После изменения `/etc/equipment-tracker/.env` пересоберите кеш конфигурации, иначе приложение продолжит видеть старые значения:
+
+```bash
+sudo -u www-data php artisan optimize
+```
+
+---
+
+## 11. Откат
+
+Код:
+
+```bash
+git reset --hard <предыдущий-коммит>
+composer install --no-dev --optimize-autoloader
+sudo -u www-data php artisan optimize
+sudo -u www-data php artisan filament:optimize
+sudo systemctl reload php8.4-fpm
+```
+
+Для схемы B вместо перезагрузки php-fpm: `sudo systemctl restart equipment-tracker && sudo -u www-data php artisan up`.
+
+База откатывается только вручную из бэкапа (раздел 9): код и данные теперь живут отдельно, и `git reset` их не трогает.
+
+---
+
+## 12. Схема B: только `artisan serve`
 
 ```bash
 sudo cp deploy/systemd/equipment-tracker.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now equipment-tracker
-```
-
-Проверка:
-
-```bash
 sudo systemctl status equipment-tracker
-journalctl -u equipment-tracker -f
 ```
 
-Сервис будет автоматически запускаться при старте VM.
+В `/etc/equipment-tracker/.env`:
 
-### Worker для очереди (опционально)
+```dotenv
+APP_URL=http://192.168.1.50:8000
+```
 
-Только если в `.env` стоит `QUEUE_CONNECTION=database`:
+Порт открывается в разделе 8. Отдельный воркер нужен только при `QUEUE_CONNECTION=database`:
 
 ```bash
 sudo cp deploy/systemd/equipment-tracker-worker.service /etc/systemd/system/
@@ -118,117 +304,60 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now equipment-tracker-worker
 ```
 
-## 6. Права доступа
+Для одного пользователя рекомендуется `QUEUE_CONNECTION=sync` — тогда импорт и экспорт выполняются прямо в запросе и воркер не нужен.
 
-```bash
-sudo chown -R www-data:www-data \
-    /var/www/equipment-tracker/storage \
-    /var/www/equipment-tracker/bootstrap/cache \
-    /var/www/equipment-tracker/database
+---
 
-sudo chown www-data:www-data /var/www/equipment-tracker/.env
-sudo chmod 640 /var/www/equipment-tracker/.env
+## 13. HTTPS внутри локальной сети (опционально)
 
-# после смены владельца миграции и кеши выполняются уже от www-data
-sudo -u www-data php artisan migrate --force
-sudo -u www-data php artisan optimize
-sudo -u www-data php artisan filament:optimize
-```
+Если пароль по HTTP в LAN не устраивает, Caddy умеет выпускать сертификат от собственного внутреннего CA:
 
-## 7. Доступ
+1. В Caddyfile замените адрес сайта на `https://tracker.lan` и добавьте `tls internal`.
+2. Добавьте `tracker.lan` в локальный DNS или в `/etc/hosts` на клиентах.
+3. Установите корневой сертификат Caddy на клиентские устройства: `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt`.
+4. Поставьте `APP_URL=https://tracker.lan`.
+5. В `bootstrap/app.php` добавьте `$middleware->trustProxies(at: '*')` и убедитесь, что php-fpm получает `HTTPS=on` (в `php_fastcgi` можно указать `env HTTPS on`).
+6. Откройте 443 вместо 80 в ufw.
 
-Если сервис слушает `0.0.0.0:8000`, приложение доступно по адресу:
+---
 
-```text
-http://<IP-виртуальной-машины>:8000
-```
+## 14. Если не запускается
 
-Откройте порт, если используется UFW:
-
-```bash
-sudo ufw allow 8000/tcp
-```
-
-Если доступ нужен только с самой VM, замените в юните:
-
-```text
---host=0.0.0.0
-```
-
-на:
-
-```text
---host=127.0.0.1
-```
-
-и используйте SSH-туннель.
-
-> Это HTTP без TLS. Для локальной сети это допустимо, но не стоит открывать порт в интернет. Для публичного доступа позже понадобится Nginx/Caddy и HTTPS.
-
-## 8. Обновление приложения
-
-```bash
-cd /var/www/equipment-tracker
-
-git pull
-
-composer install --no-dev --optimize-autoloader
-npm install
-npm run build
-
-sudo -u www-data php artisan migrate --force
-sudo -u www-data php artisan optimize
-sudo -u www-data php artisan filament:optimize
-
-sudo systemctl restart equipment-tracker
-
-# если используется worker:
-sudo -u www-data php artisan queue:restart
-sudo systemctl restart equipment-tracker-worker
-```
-
-Перед обновлением сделайте резервную копию базы:
-
-```bash
-sudo -u www-data cp database/database.sqlite database/database-$(date +%Y%m%d-%H%M%S).sqlite
-```
-
-## 9. Полезные команды
-
-```bash
-sudo systemctl status equipment-tracker
-sudo systemctl restart equipment-tracker
-sudo systemctl stop equipment-tracker
-sudo systemctl disable equipment-tracker
-
-journalctl -u equipment-tracker -n 100 --no-pager
-journalctl -u equipment-tracker -f
-```
-
-## 10. Если не запускается
-
-1. Проверьте конфигурацию:
+1. Конфигурация приложения:
 
    ```bash
    cd /var/www/equipment-tracker
    sudo -u www-data php artisan about
    ```
 
-2. Проверьте права:
+2. Логи:
 
    ```bash
-   ls -la storage bootstrap/cache database
-   ```
-
-3. Проверьте логи:
-
-   ```bash
+   sudo journalctl -u caddy -n 100 --no-pager
+   sudo journalctl -u php8.4-fpm -n 100 --no-pager
    tail -100 storage/logs/laravel.log
-   journalctl -u equipment-tracker -n 100 --no-pager
    ```
 
-4. Убедитесь, что порт свободен:
+3. **502 Bad Gateway** — Caddy не достучался до php-fpm. Проверьте путь к сокету в Caddyfile, что php-fpm запущен и что `caddy` входит в группу `www-data` (`groups caddy`).
+
+4. **500** — чаще всего права: `ls -la storage bootstrap/cache`, затем `sudo chgrp -R www-data storage bootstrap/cache && sudo chmod -R g+ws storage bootstrap/cache`.
+
+5. **Нет стилей / «Unable to locate file in Vite manifest»** — не собран фронтенд: `npm run build`, проверьте `public/build/manifest.json`.
+
+6. **`database is locked`** — сессии или кеш пишут в SQLite. В `.env` должны быть `SESSION_DRIVER=file` и `CACHE_STORE=file`.
+
+7. **`CorruptComponentPayloadException`** — поменялся `APP_KEY`. Верните прежний ключ из бэкапа `.env`, закройте старые вкладки и почистите cookies.
+
+8. Порт занят:
 
    ```bash
-   ss -ltnp | grep 8000
+   ss -ltnp | grep -E ':80|:8000'
+   ```
+
+9. Полезные команды:
+
+   ```bash
+   sudo systemctl status caddy php8.4-fpm
+   sudo systemctl reload php8.4-fpm
+   sudo systemctl list-timers equipment-tracker-backup.timer
    ```

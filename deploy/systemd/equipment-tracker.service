@@ -16,5 +16,12 @@ StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=equipment-tracker
 
+# Базовая изоляция процесса: приложению нужны только storage,
+# bootstrap/cache и каталог с базой (по умолчанию /var/lib).
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+
 [Install]
 WantedBy=multi-user.target

@@ -15,5 +15,10 @@ StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=equipment-tracker-worker
 
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+
 [Install]
 WantedBy=multi-user.target

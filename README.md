@@ -371,23 +371,26 @@ tests/Feature/                       # feature-тесты
 routes/web.php                       # редирект / -> /admin
 ```
 
-## Запуск на VM (Debian 13, systemd)
+## Запуск на VM (Debian 13, локальная сеть)
 
-Для автозапуска на виртуальной машине добавлены unit-файлы:
+Приложение рассчитано на одну виртуальную машину и доступ только из локальной сети. Код, данные и бэкапы разнесены по каталогам:
 
-- `deploy/systemd/equipment-tracker.service` — веб-приложение;
-- `deploy/systemd/equipment-tracker-worker.service` — воркер очереди, если используется `QUEUE_CONNECTION=database`.
+- `/var/www/equipment-tracker` — код;
+- `/var/lib/equipment-tracker` — SQLite;
+- `/etc/equipment-tracker` — `.env` с `APP_KEY`;
+- `/var/backups/equipment-tracker` — резервные копии.
+
+Рекомендуемая схема — Caddy + php-fpm (`deploy/caddy/Caddyfile`). Альтернатива — `artisan serve` под systemd (`deploy/systemd/equipment-tracker.service`).
 
 Подробная инструкция: [`deploy/systemd/README.md`](deploy/systemd/README.md).
 
-Кратко:
+Обновление после первичной настройки:
 
 ```bash
-sudo cp deploy/systemd/equipment-tracker.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now equipment-tracker
-sudo systemctl status equipment-tracker
+./deploy/deploy.sh
 ```
+
+Резервные копии делает ежедневный таймер `equipment-tracker-backup.timer`.
 
 ## Полезные команды
 

@@ -1,0 +1,41 @@
+# Caddy для EquipmentTracker в локальной сети (без TLS).
+#
+# Сайт слушает все интерфейсы на 80-м порту; доступ ограничивается
+# на уровне ufw — см. deploy/systemd/README.md.
+#
+# Если когда-нибудь понадобится HTTPS:
+#   1. замените адрес сайта на `https://tracker.lan`;
+#   2. добавьте внутри блока `tls internal`;
+#   3. установите корневой сертификат Caddy на клиентские устройства;
+#   4. поставьте APP_URL=https://... и настройте trustProxies.
+# Подробности — в README.
+
+:80 {
+	log
+	encode zstd gzip
+
+	root * /var/www/equipment-tracker/public
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		-Server
+	}
+
+	# Vite-ассеты содержат хеш в имени — их можно кешировать надолго.
+	header /build/* Cache-Control "public, max-age=31536000, immutable"
+
+	# В PHP отдаём только index.php. Это защищает от выполнения
+	# случайно оказавшихся в public/ .php-файлов.
+	@notIndexPhp {
+		path *.php
+		not path /index.php
+	}
+	respond @notIndexPhp 404
+
+	# Сокет php-fpm: путь зависит от установленной версии PHP
+	# (например, php8.3-fpm.sock на Debian 13 с PHP 8.3).
+	php_fastcgi unix//run/php/php8.4-fpm.sock
+
+	file_server
+}
