@@ -35,13 +35,19 @@ if [ ! -r "$env_file" ] && [ -z "${DB_CONNECTION:-}" ] && [ -z "${DB_DATABASE:-}
 fi
 
 get_env() {
+    local value=""
+
     if [ -r "$env_file" ]; then
-        sed -n "s/^$1=//p" "$env_file" \
+        value="$(sed -n "s/^$1=//p" "$env_file" \
             | tail -n 1 \
-            | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
-    else
-        printenv "$1" 2>/dev/null || true
+            | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
     fi
+
+    if [ -z "$value" ]; then
+        value="$(printenv "$1" 2>/dev/null || true)"
+    fi
+
+    printf '%s\n' "$value"
 }
 
 connection="$(get_env DB_CONNECTION)"

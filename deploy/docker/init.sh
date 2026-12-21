@@ -5,7 +5,7 @@ set -euo pipefail
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$project_dir"
 
-env_file=".env.docker"
+env_file=".env"
 
 if [ ! -f "$env_file" ]; then
     cp .env.docker.example "$env_file"
@@ -29,5 +29,9 @@ if ! grep -qE '^APP_KEY=.+' "$env_file"; then
     exit 1
 fi
 
+if ! grep -qE '^APP_ENV=production$' "$env_file"; then
+    echo "Внимание: в $env_file установлен APP_ENV не production — проверьте настройки перед боевым запуском."
+fi
+
 echo "Готово. Проверьте APP_URL и APP_PORT в $env_file, затем выполните:"
-echo "  ./deploy/docker/compose.sh up -d --build"
+echo "  docker compose up -d --build"

@@ -4,6 +4,10 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
+x-db-environment: &db-environment
+  DB_CONNECTION: sqlite
+  DB_DATABASE: /var/lib/equipment-tracker/database.sqlite
+
 services:
   app:
     build:
@@ -11,7 +15,8 @@ services:
       target: app
     image: equipment-tracker-app:latest
     restart: unless-stopped
-    env_file: .env.docker
+    env_file: .env
+    environment: *db-environment
     logging: *default-logging
     volumes:
       - db_data:/var/lib/equipment-tracker
@@ -29,7 +34,8 @@ services:
     image: equipment-tracker-app:latest
     restart: unless-stopped
     user: "www-data"
-    env_file: .env.docker
+    env_file: .env
+    environment: *db-environment
     logging: *default-logging
     depends_on:
       app:
@@ -62,9 +68,10 @@ services:
   backup:
     image: equipment-tracker-app:latest
     restart: unless-stopped
-    env_file: .env.docker
+    env_file: .env
     logging: *default-logging
     environment:
+      <<: *db-environment
       APP_DIR: /var/www/html
       ENV_FILE: /etc/equipment-tracker/.env
       BACKUP_DIR: /var/backups/equipment-tracker
@@ -73,7 +80,7 @@ services:
       app:
         condition: service_healthy
     volumes:
-      - ./.env.docker:/etc/equipment-tracker/.env:ro
+      - ./.env:/etc/equipment-tracker/.env:ro
       - db_data:/var/lib/equipment-tracker
       - backup_data:/var/backups/equipment-tracker
 

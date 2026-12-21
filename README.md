@@ -51,7 +51,7 @@ npm -v
 | Сценарий | Сборка | Запуск |
 |---|---|---|
 | Локальная разработка | `composer run setup` (зависимости PHP/JS, `.env`, БД, `npm run build`) | `composer run dev` |
-| Production через Docker | `./deploy/docker/init.sh && ./deploy/docker/compose.sh up -d --build` | `./deploy/docker/compose.sh up -d` |
+| Production через Docker | `./deploy/docker/init.sh && docker compose up -d --build` | `docker compose up -d` |
 | Production на VM без Docker | `composer install --no-dev --optimize-autoloader && npm ci && npm run build` | по `deploy/systemd/README.md` (Caddy + php-fpm или systemd) |
 
 Только пересборка фронтенда: `npm ci && npm run build`. Подробные инструкции — в разделах ниже.
@@ -420,20 +420,18 @@ package-lock.json                    # зафиксированные верси
 git clone <URL-репозитория> EquipmentTracker
 cd EquipmentTracker
 
-# Создаёт .env.docker из .env.docker.example и генерирует APP_KEY
+# Создаёт .env из .env.docker.example (если файла ещё нет) и генерирует APP_KEY
 ./deploy/docker/init.sh
 
-# При необходимости поправьте APP_URL и APP_PORT в .env.docker
+# При необходимости поправьте APP_URL и APP_PORT в .env
 # (для VM в LAN обычно APP_URL=http://192.168.1.50, APP_PORT=80)
-./deploy/docker/compose.sh up -d --build
+docker compose up -d --build
 
 # Создайте администратора
-./deploy/docker/compose.sh exec app php artisan app:create-admin admin@example.com --name="Администратор"
+docker compose exec app php artisan app:create-admin admin@example.com --name="Администратор"
 ```
 
-`deploy/docker/compose.sh` — обёртка над `docker compose --env-file .env.docker`, чтобы Docker не конфликтовал с локальным `.env` для разработки.
-
-После запуска приложение доступно по адресу из `APP_URL` (по умолчанию `http://localhost`). При первом старте контейнер `app` сам применяет миграции и собирает кеши. После изменения `.env.docker` пересоздайте контейнеры, чтобы применить новые переменные: `./deploy/docker/compose.sh up -d --force-recreate`.
+После запуска приложение доступно по адресу из `APP_URL` (по умолчанию `http://localhost`). При первом старте контейнер `app` сам применяет миграции и собирает кеши. После изменения `.env` пересоздайте контейнеры, чтобы применить новые переменные: `docker compose up -d --force-recreate`.
 
 Состав сервисов:
 
@@ -442,33 +440,33 @@ cd EquipmentTracker
 | `app` | PHP-FPM: миграции, кеши, выполнение приложения |
 | `web` | Caddy: статика и проксирование PHP в `app` |
 | `worker` | Очередь для импорта/экспорта CSV |
-| `backup` | Ежедневный снимок SQLite и `.env.docker` в том `backup_data` |
+| `backup` | Ежедневный снимок SQLite и `.env` в том `backup_data` |
 
-Данные хранятся в именованных томах: `db_data` (SQLite), `storage_data`, `bootstrap_cache` и `backup_data` (резервные копии). Файл `.env.docker` с `APP_KEY` остаётся на хосте — не удаляйте его и не используйте `./deploy/docker/compose.sh down -v` на рабочем сервере, иначе тома с базой и бэкапами будут удалены.
+Данные хранятся в именованных томах: `db_data` (SQLite), `storage_data`, `bootstrap_cache` и `backup_data` (резервные копии). Файл `.env` с `APP_KEY` остаётся на хосте — не удаляйте его и не используйте `docker compose down -v` на рабочем сервере, иначе тома с базой и бэкапами будут удалены.
 
 Логи Laravel ротируются ежедневно и хранятся 14 дней (`LOG_STACK=daily`, `LOG_DAILY_DAYS=14`). Логи Docker-контейнеров ограничены: не более 3 файлов по 10 МБ на сервис.
 
 Полезные команды:
 
 ```bash
-./deploy/docker/compose.sh ps                      # статус сервисов
-./deploy/docker/compose.sh logs -f app web         # логи
-./deploy/docker/compose.sh restart app worker web  # перезапуск
-./deploy/docker/compose.sh up -d --build           # обновление после git pull
-./deploy/docker/compose.sh exec backup bash /var/www/html/deploy/backup.sh  # бэкап вручную
-./deploy/docker/compose.sh cp backup:/var/backups/equipment-tracker ./backups  # забрать копии на хост
+docker compose ps                      # статус сервисов
+docker compose logs -f app web         # логи
+docker compose restart app worker web  # перезапуск
+docker compose up -d --build           # обновление после git pull
+docker compose exec backup bash /var/www/html/deploy/backup.sh  # бэкап вручную
+docker compose cp backup:/var/backups/equipment-tracker ./backups  # забрать копии на хост
 ```
 
 Восстановление базы из копии:
 
 ```bash
-./deploy/docker/compose.sh stop app worker web backup
-./deploy/docker/compose.sh run --rm --no-deps --entrypoint bash backup -c \
+docker compose stop app worker web backup
+docker compose run --rm --no-deps --entrypoint bash backup -c \
   'install -m 660 -o www-data -g www-data /var/backups/equipment-tracker/database-ГГГГММДД-ЧЧММСС.sqlite /var/lib/equipment-tracker/database.sqlite'
-./deploy/docker/compose.sh up -d
+docker compose up -d
 ```
 
-Для HTTPS поставьте перед контейнерами reverse-proxy с TLS (или отдельный Caddy/Nginx) и включите в `.env.docker` `SESSION_SECURE_COOKIE=true`, сохранив `TRUSTED_PROXIES=*` (или укажите IP прокси). Для доступа только из локальной сети ограничьте порт через `ufw`.
+Для HTTPS поставьте перед контейнерами reverse-proxy с TLS (или отдельный Caddy/Nginx) и включите в `.env` `SESSION_SECURE_COOKIE=true`, сохранив `TRUSTED_PROXIES=*` (или укажите IP прокси). Для доступа только из локальной сети ограничьте порт через `ufw`.
 
 ## Запуск на VM (Debian 13) без Docker
 
