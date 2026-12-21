@@ -1,0 +1,31 @@
+{
+	admin off
+}
+
+:80 {
+	log
+	encode zstd gzip
+
+	root * /var/www/html/public
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy same-origin
+		-Server
+	}
+
+	# Vite-ассеты содержат хеш в имени — их можно кешировать надолго.
+	header /build/* Cache-Control "public, max-age=31536000, immutable"
+
+	# В PHP отдаём только index.php.
+	@notIndexPhp {
+		path *.php
+		not path /index.php
+	}
+	respond @notIndexPhp 404
+
+	php_fastcgi app:9000
+
+	file_server
+}

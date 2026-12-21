@@ -19,52 +19,127 @@ class DemoDataSeeder extends Seeder
      */
     public function run(): void
     {
-        $locations = Location::factory()->count(5)->create();
+        $locations = collect($this->locations())
+            ->map(fn (array $attributes): Location => Location::query()->updateOrCreate(
+                [
+                    'city' => $attributes['city'],
+                    'office' => $attributes['office'],
+                ],
+                ['address' => $attributes['address']],
+            ));
 
-        $employees = Employee::factory()
-            ->count(15)
-            ->recycle($locations)
-            ->create();
+        $employees = collect($this->employees())
+            ->map(fn (string $fullName, int $index): Employee => Employee::query()->updateOrCreate(
+                ['full_name' => $fullName],
+                ['id_location' => $locations[$index % $locations->count()]->id_location],
+            ));
 
         $types = collect(TypeEquipmentFactory::catalog())
-            ->map(fn (array $attributes) => TypeEquipment::factory()->create($attributes));
+            ->map(fn (array $attributes): TypeEquipment => TypeEquipment::query()->updateOrCreate(
+                [
+                    'name_type' => $attributes['name_type'],
+                    'manufacturer' => $attributes['manufacturer'],
+                    'model' => $attributes['model'],
+                ],
+            ));
 
         $supplies = collect(SupplyFactory::catalog())
-            ->map(fn (string $name) => Supply::factory()->create([
-                'name_supplies' => $name,
-                'quantity' => fake()->numberBetween(300, 500),
-            ]));
+            ->map(fn (string $name, int $index): Supply => Supply::query()->firstOrCreate(
+                ['name_supplies' => $name],
+                ['quantity' => 350 + ($index * 10)],
+            ));
 
-        $assignedEquipment = Equipment::factory()
-            ->count(20)
-            ->recycle($types)
-            ->recycle($employees)
-            ->assigned()
-            ->create();
+        $equipment = collect(range(0, 29))
+            ->map(function (int $index) use ($employees, $types): Equipment {
+                $isAssigned = $index < 20;
+                $hasSerialNumber = $index < 25;
 
-        $stockEquipment = Equipment::factory()
-            ->count(10)
-            ->recycle($types)
-            ->create();
+                return Equipment::query()->firstOrCreate(
+                    ['inv_number' => sprintf('INV-%04d', $index + 1)],
+                    [
+                        'serial_number' => $hasSerialNumber ? sprintf('SN-%04d', $index + 1) : null,
+                        'id_type' => $types[$index % $types->count()]->id_type,
+                        'id_employee' => $isAssigned ? $employees[$index % $employees->count()]->id_employee : null,
+                        'assignment_date' => $isAssigned
+                            ? now()->subDays(30 + ($index * 17))->toDateString()
+                            : null,
+                    ],
+                );
+            });
 
-        $equipment = $assignedEquipment->merge($stockEquipment);
+        $descriptions = [
+            'Плановое техобслуживание',
+            'Чистка от пыли',
+            'Замена картриджа',
+            'Заправка картриджа',
+            'Диагностика неисправности',
+            'Замена комплектующих',
+            'Обновление прошивки',
+            'Настройка после перемещения',
+        ];
 
-        $equipment->random(5)->each(
-            fn (Equipment $item) => $item->update(['serial_number' => null])
-        );
+        foreach (range(0, 24) as $index) {
+            $service = Service::query()->firstOrCreate(
+                [
+                    'id_equipment' => $equipment[$index]->id_equipment,
+                    'description' => $descriptions[$index % count($descriptions)],
+                ],
+                [
+                    'service_date' => now()->subDays(($index * 7) % 180)->toDateString(),
+                ],
+            );
 
-        $equipment->random(25)->each(function (Equipment $item) use ($supplies): void {
-            $service = Service::factory()
-                ->for($item, 'equipment')
-                ->create();
+            if (! $service->wasRecentlyCreated) {
+                continue;
+            }
 
-            $usedSupplies = $supplies->random(fake()->numberBetween(1, 3));
+            $usedSupplyCount = ($index % 3) + 1;
 
-            foreach ($usedSupplies as $supply) {
+            for ($usedIndex = 0; $usedIndex < $usedSupplyCount; $usedIndex++) {
+                $supply = $supplies[($index + ($usedIndex * 3)) % $supplies->count()];
+
                 $service->supplies()->attach($supply->id_supply, [
-                    'quantity_used' => fake()->numberBetween(1, 5),
+                    'quantity_used' => (($index + $usedIndex) % 5) + 1,
                 ]);
             }
-        });
+        }
+    }
+
+    /**
+     * @return array<int, array<string, string>>
+     */
+    private function locations(): array
+    {
+        return [
+            ['city' => 'Москва', 'office' => 'Центральный офис', 'address' => 'ул. Тверская, д. 1'],
+            ['city' => 'Москва', 'office' => 'Склад', 'address' => 'ул. Складская, д. 5'],
+            ['city' => 'Санкт-Петербург', 'office' => 'Офис', 'address' => 'Невский пр-т, д. 10'],
+            ['city' => 'Казань', 'office' => 'Офис', 'address' => 'ул. Баумана, д. 15'],
+            ['city' => 'Екатеринбург', 'office' => 'Сервисный центр', 'address' => 'ул. Ленина, д. 20'],
+        ];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function employees(): array
+    {
+        return [
+            'Иванов Иван Иванович',
+            'Петрова Анна Сергеевна',
+            'Сидоров Алексей Петрович',
+            'Кузнецова Мария Андреевна',
+            'Смирнов Дмитрий Николаевич',
+            'Волкова Елена Викторовна',
+            'Морозов Сергей Александрович',
+            'Новикова Ольга Игоревна',
+            'Фёдоров Павел Алексеевич',
+            'Соколова Наталья Дмитриевна',
+            'Попов Андрей Владимирович',
+            'Лебедева Светлана Юрьевна',
+            'Козлов Максим Олегович',
+            'Виноградова Ирина Павловна',
+            'Захаров Артём Романович',
+        ];
     }
 }

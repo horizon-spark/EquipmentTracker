@@ -1,16 +1,15 @@
 # Handoff: EquipmentTracker
 
-Дата: 1 декабря 2026  
-Последний коммит на момент передачи: `70759c3 Add deploy script`
+Актуально на 21 декабря 2026.
 
 ## Что это
 
-Внутренняя система учёта ИТ-оборудования на **Laravel 13 + Filament 4**. Русский интерфейс, собственная тема, SQLite. Рассчитана на одного пользователя, запуск локально или на Debian VM через systemd.
+Внутренняя система учёта ИТ-оборудования на **Laravel 13 + Filament 4**. Русский интерфейс, собственная тема, SQLite. Рассчитана на одного-нескольких пользователей, запуск локально, на Debian VM или через Docker Compose.
 
 ## Текущее состояние
 
-- Рабочее дерево на момент подготовки handoff было чистым.
-- **46 тестов проходят**, Pint чистый.
+- **51 тест проходит**, Pint чистый.
+- `package-lock.json` добавлен и используется в `composer run setup`, `deploy/deploy.sh` и Docker-сборке.
 - Реализовано:
   - оборудование, сотрудники, локации, типы оборудования, расходники, обслуживания;
   - автоматическое списание расходников при обслуживании;
@@ -18,27 +17,37 @@
   - импорт/экспорт CSV;
   - фильтры по всем основным сущностям;
   - русская тема, дашборд, светлая/тёмная темы;
-  - systemd-юниты для Debian 13.
+  - роли не реализованы (см. ограничения).
+- Для production:
+  - команда `php artisan app:create-admin` создаёт или обновляет администратора;
+  - демо-сидер идемпотентен;
+  - `DatabaseSeeder` не создаёт демо-данные при `APP_ENV=production`;
+  - поддержка `TRUSTED_PROXIES` для работы за reverse-proxy (Caddy/Nginx);
+  - Docker: `Dockerfile` (multi-stage app + web), `compose.yaml`, `deploy/docker/` (`init.sh`, entrypoint, Caddy, PHP-конфиг, бэкап);
+  - нативный деплой на Debian VM: Caddy + php-fpm + systemd, `deploy/deploy.sh`, `deploy/backup.sh`, таймер бэкапов.
 
 ## Стек
 
 | Компонент | Версия |
 |---|---|
-| PHP | 8.3+ |
+| PHP | 8.3+ (Docker: PHP 8.4) |
 | Laravel | 13.x |
 | Filament | 4.x |
 | БД | SQLite |
 | Frontend | Vite, Tailwind CSS 4 |
-| Тесты | PHPUnit |
+| Docker | `compose.yaml`, Caddy, PHP-FPM |
+| Тесты | PHPUnit 12 |
 | Форматирование | Pint |
 
 ## Запуск в разработке
 
 ```bash
+composer run setup
+php artisan db:seed
 composer run dev
 ```
 
-Поднимает `artisan serve`, очередь, логи и Vite.
+`composer run dev` поднимает `artisan serve`, очередь, логи и Vite.
 
 Или вручную:
 
@@ -48,47 +57,67 @@ php artisan queue:work
 npm run dev
 ```
 
-Админка: `http://localhost:8000/admin`  
-Dev-доступ: `test@example.com` / `password`
+Админка: `http://localhost:8000/admin`
+Dev-доступ: `test@example.com` / `password` (создаётся только вне production)
 
 Импорт/экспорт в dev используют очередь `database`, поэтому нужен воркер — `composer run dev` его запускает.
 
-## Запуск на VM (Debian 13)
+## Запуск через Docker
+
+```bash
+./deploy/docker/init.sh
+# поправьте APP_URL и APP_PORT в .env при необходимости
+docker compose up -d --build
+docker compose exec app php artisan app:create-admin admin@example.com --name="Администратор"
+```
+
+- `app` — PHP-FPM, при старте выполняет `package:discover`, миграции, `optimize`, `filament:optimize`.
+- `web` — Caddy, публикует порт `${APP_PORT:-80}`.
+- `worker` — `queue:work` для CSV-импорта/экспорта.
+- `backup` — раз в `BACKUP_INTERVAL` секунд (по умолчанию 86400) делает снимок SQLite и `.env` в том `backup_data`.
+
+Тома: `db_data`, `storage_data`, `bootstrap_cache`, `backup_data`. **Не используйте `docker compose down -v` на рабочем сервере** — это удалит базу и бэкапы.
+
+Обновление:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+При старте миграции применяются автоматически. Перед обновлением можно сделать бэкап вручную:
+
+```bash
+docker compose exec backup bash /var/www/html/deploy/backup.sh
+docker compose cp backup:/var/backups/equipment-tracker ./backups
+```
+
+## Запуск на VM (Debian 13) без Docker
 
 Подробно: `deploy/systemd/README.md`.
 
-Коротко:
+Коротко (Caddy + php-fpm):
 
 ```bash
-sudo cp deploy/systemd/equipment-tracker.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now equipment-tracker
+# код в /var/www/equipment-tracker, база в /var/lib/equipment-tracker,
+# .env в /etc/equipment-tracker/.env
+sudo -u www-data php artisan key:generate
+sudo -u www-data php artisan migrate --force
+sudo -u www-data php artisan app:create-admin admin@example.com --name="Администратор"
+sudo -u www-data php artisan optimize
+sudo -u www-data php artisan filament:optimize
 ```
 
-Сервис запускает `php artisan serve` на `0.0.0.0:8000` от `www-data` и стартует при загрузке VM.
+Альтернатива — `artisan serve` под systemd (`deploy/systemd/equipment-tracker.service`). Для одного пользователя в `.env` рекомендуется `QUEUE_CONNECTION=sync`; для очереди на `database` установите `equipment-tracker-worker.service`.
 
-Для одного пользователя в `.env` рекомендуется:
+Для HTTPS внутри LAN или за внешним прокси задайте в `.env`:
 
 ```dotenv
-APP_ENV=production
-APP_DEBUG=false
-APP_URL=http://<IP-VM>:8000
-QUEUE_CONNECTION=sync
+TRUSTED_PROXIES=*
+SESSION_SECURE_COOKIE=true
 ```
 
-Тогда отдельный воркер не нужен. Если вернуть `QUEUE_CONNECTION=database`, установите `equipment-tracker-worker.service`.
-
-На VM обязательно:
-
-```bash
-composer install --no-dev --optimize-autoloader
-npm install && npm run build
-php artisan migrate --force
-php artisan optimize
-php artisan filament:optimize
-```
-
-`public/build` и `vendor` в git не входят.
+и пересоберите кеш: `sudo -u www-data php artisan optimize`.
 
 ## Ключевая бизнес-логика
 
@@ -115,14 +144,21 @@ php artisan filament:optimize
 ## Основные файлы
 
 ```text
+app/Console/Commands/CreateAdminCommand.php  # создание/обновление администратора
 app/Models/ServiceSupply.php                 # складская логика
-app/Filament/Resources/                     # CRUD-ресурсы
-app/Filament/Exports/                       # экспорт CSV
-app/Filament/Imports/                       # импорт CSV
-app/Filament/Widgets/                       # дашборд
+app/Filament/Resources/                      # CRUD-ресурсы
+app/Filament/Exports/                        # экспорт CSV
+app/Filament/Imports/                        # импорт CSV
+app/Filament/Widgets/                        # дашборд
 app/Providers/Filament/AdminPanelProvider.php
-resources/css/filament/admin/theme.css      # тема
-deploy/systemd/                             # systemd + инструкция
+bootstrap/app.php                            # TRUSTED_PROXIES
+resources/css/filament/admin/theme.css       # тема
+deploy/docker/                               # Docker entrypoint, Caddy, init.sh
+deploy/systemd/                              # systemd + инструкция (без Docker)
+deploy/backup.sh                             # бэкап SQLite + .env
+deploy/deploy.sh                             # деплой нативной установки
+Dockerfile                                   # multi-stage app + web
+compose.yaml                                 # app, worker, web, backup
 database/migrations|seeders|factories
 tests/Feature/
 README.md
@@ -131,11 +167,14 @@ README.md
 ## Важные нюансы
 
 - **Не перезаписывайте** `database/database.sqlite`, `.env` и `storage/` при обновлении.
+- **Docker:** `.env` лежит на хосте и передаётся сервисам; `APP_KEY` должен оставаться неизменным. Не удаляйте тома `down -v`.
+- **Нативная установка:** база и `.env` вынесены из каталога кода (`/var/lib/equipment-tracker`, `/etc/equipment-tracker`).
 - `APP_KEY` должен оставаться неизменным. Смена ключа ломает сессии и Livewire-снапшоты.
 - `CorruptComponentPayloadException` обычно означает старую вкладку от другого экземпляра приложения с другим `APP_KEY`; помогает закрыть вкладку/почистить cookies.
 - `php artisan migrate:fresh --seed` **удаляет все данные** и заливает демо-данные. Для production не использовать.
-- Демо-сидер не идемпотентен.
-- `artisan serve` подходит для одного пользователя в локальной сети, но не для публичного интернета. Для внешнего доступа позже — Nginx/Caddy + HTTPS.
+- `DatabaseSeeder` в production ничего не делает; администратора создавайте через `php artisan app:create-admin`.
+- `artisan serve` подходит для одного пользователя в локальной сети, но не для публичного интернета. Для внешнего доступа используйте reverse-proxy с HTTPS (Caddy/Nginx).
+- В Docker без `--build` изменения кода не попадут в образ: после `git pull` выполняйте `docker compose up -d --build`.
 
 ## Ограничения
 
@@ -144,11 +183,14 @@ README.md
 - Импорт обслуживаний не списывает расходники — только создаёт записи.
 - Нет API и пользовательского управления кроме стандартного профиля.
 - Одна панель, один контур.
+- Автоматического CI/CD и внешнего мониторинга нет.
 
 ## Разумные следующие шаги
 
 1. Роли и политики доступа.
 2. Журнал движений склада: приход/списание/возврат.
-3. Импорт обслуживаний с расходниками или явное ограничение только UI.
-4. Резервное копирование БД по расписанию.
-5. При публичном доступе — Nginx + HTTPS.
+3. Статусы оборудования: на складе, выдано, в ремонте, списано.
+4. Уведомления о низком остатке расходников.
+5. Импорт обслуживаний с расходниками или явное ограничение только UI.
+6. Аудит действий пользователей.
+7. При публичном доступе — HTTPS, резервное копирование с выгрузкой наружу и мониторинг.

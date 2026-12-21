@@ -46,6 +46,16 @@ node -v
 npm -v
 ```
 
+## Сборка и запуск
+
+| Сценарий | Сборка | Запуск |
+|---|---|---|
+| Локальная разработка | `composer run setup` (зависимости PHP/JS, `.env`, БД, `npm run build`) | `composer run dev` |
+| Production через Docker | `./deploy/docker/init.sh && docker compose up -d --build` | `docker compose up -d` |
+| Production на VM без Docker | `composer install --no-dev --optimize-autoloader && npm ci && npm run build` | по `deploy/systemd/README.md` (Caddy + php-fpm или systemd) |
+
+Только пересборка фронтенда: `npm ci && npm run build`. Подробные инструкции — в разделах ниже.
+
 ## Быстрый старт
 
 ```bash
@@ -76,7 +86,13 @@ E-mail: test@example.com
 Пароль: password
 ```
 
-> Данные создаются только для локальной разработки. Перед публикацией в продакшене смените пароль и отключите демо-сидер.
+> Демо-данные создаются только вне окружения `production`. В production `DatabaseSeeder` ничего не создаёт — администратора создайте командой:
+>
+> ```bash
+> php artisan app:create-admin admin@example.com --name="Администратор"
+> ```
+>
+> Пароль запрашивается интерактивно (минимум 8 символов). Его также можно передать через `--password`, если это безопасно для вашего окружения.
 
 ### Ручная установка
 
@@ -93,7 +109,7 @@ touch database/database.sqlite
 php artisan migrate
 php artisan db:seed
 
-npm install
+npm ci
 npm run build
 
 php artisan serve
@@ -125,6 +141,9 @@ APP_LOCALE=ru
 APP_FALLBACK_LOCALE=ru
 APP_FAKER_LOCALE=ru_RU
 
+# IP reverse-proxy через запятую или *; нужно за Caddy/Nginx с HTTPS.
+TRUSTED_PROXIES=
+
 DB_CONNECTION=sqlite
 ```
 
@@ -148,7 +167,7 @@ php artisan config:clear
 - 25 записей обслуживания;
 - связи обслуживаний с расходниками.
 
-Сидер не является идемпотентным: повторный `php artisan db:seed` добавит ещё один набор данных.
+Сидер идемпотентен: повторный `php artisan db:seed` не создаёт дубликаты и не меняет уже созданные записи. В окружении `production` `DatabaseSeeder` не запускает демо-данные — используйте `php artisan app:create-admin`.
 
 ## Импорт и экспорт CSV
 
@@ -334,9 +353,11 @@ composer test
 - создание обслуживания с расходниками;
 - откат при нехватке остатка;
 - импорт всех сущностей и разрешение связей;
-- экспорт CSV-колонок и связанных данных.
+- экспорт CSV-колонок и связанных данных;
+- создание и обновление администратора через `app:create-admin`;
+- идемпотентность демо-сидера и защита от запуска демо-данных в production.
 
-Сейчас в проекте 46 тестов.
+Сейчас в проекте 51 тест.
 
 Форматирование кода:
 
@@ -348,6 +369,7 @@ vendor/bin/pint
 
 ```text
 app/
+├── Console/Commands/CreateAdminCommand.php  # создание администратора
 ├── Filament/
 │   ├── Exports/                     # экспортёры CSV
 │   ├── Imports/                     # импортёры CSV
@@ -364,14 +386,80 @@ database/
 ├── migrations/                      # схема БД
 └── seeders/                         # DatabaseSeeder и DemoDataSeeder
 
+deploy/
+├── docker/                          # entrypoint, Caddy, PHP, init-скрипт
+├── caddy/                           # Caddy для нативного запуска
+├── systemd/                         # systemd-юниты и инструкция
+├── backup.sh                        # резервная копия SQLite + .env
+└── deploy.sh                        # деплой нативной установки
+
 lang/ru/                             # русские переводы Laravel
 resources/css/filament/admin/        # кастомная тема Filament
 public/images/                       # логотип и favicon
 tests/Feature/                       # feature-тесты
 routes/web.php                       # редирект / -> /admin
+Dockerfile                           # multi-stage сборка app и web
+compose.yaml                         # app, worker, web, backup
+package-lock.json                    # зафиксированные версии npm-зависимостей
 ```
 
-## Запуск на VM (Debian 13, локальная сеть)
+## Запуск через Docker (рекомендуется для развёртывания)
+
+Для VM или сервера в локальной сети удобнее Docker Compose: не нужно отдельно устанавливать PHP, Composer, Node, Caddy и настраивать systemd.
+
+Требования: Docker Engine с плагином Compose v2 и свободный порт (по умолчанию `80`).
+
+```bash
+git clone <URL-репозитория> EquipmentTracker
+cd EquipmentTracker
+
+# Создаёт .env из .env.docker.example и генерирует APP_KEY
+./deploy/docker/init.sh
+
+# При необходимости поправьте APP_URL и APP_PORT в .env
+# (для VM в LAN обычно APP_URL=http://192.168.1.50, APP_PORT=80)
+docker compose up -d --build
+
+# Создайте администратора
+docker compose exec app php artisan app:create-admin admin@example.com --name="Администратор"
+```
+
+После запуска приложение доступно по адресу из `APP_URL` (по умолчанию `http://localhost`). При первом старте контейнер `app` сам применяет миграции и собирает кеши. После изменения `.env` пересоздайте контейнеры, чтобы применить новые переменные: `docker compose up -d --force-recreate`.
+
+Состав сервисов:
+
+| Сервис | Назначение |
+|---|---|
+| `app` | PHP-FPM: миграции, кеши, выполнение приложения |
+| `web` | Caddy: статика и проксирование PHP в `app` |
+| `worker` | Очередь для импорта/экспорта CSV |
+| `backup` | Ежедневный снимок SQLite и `.env` в том `backup_data` |
+
+Данные хранятся в именованных томах: `db_data` (SQLite), `storage_data`, `bootstrap_cache` и `backup_data` (резервные копии). Файл `.env` с `APP_KEY` остаётся на хосте — не удаляйте его и не используйте `docker compose down -v` на рабочем сервере, иначе тома с базой и бэкапами будут удалены.
+
+Полезные команды:
+
+```bash
+docker compose ps                      # статус сервисов
+docker compose logs -f app web         # логи
+docker compose restart app worker web  # перезапуск
+docker compose up -d --build           # обновление после git pull
+docker compose exec backup bash /var/www/html/deploy/backup.sh  # бэкап вручную
+docker compose cp backup:/var/backups/equipment-tracker ./backups  # забрать копии на хост
+```
+
+Восстановление базы из копии:
+
+```bash
+docker compose stop app worker web backup
+docker compose run --rm --no-deps --entrypoint bash backup -c \
+  'install -m 660 -o www-data -g www-data /var/backups/equipment-tracker/database-ГГГГММДД-ЧЧММСС.sqlite /var/lib/equipment-tracker/database.sqlite'
+docker compose up -d
+```
+
+Для HTTPS поставьте перед контейнерами reverse-proxy с TLS (или отдельный Caddy/Nginx) и включите в `.env` `SESSION_SECURE_COOKIE=true`, сохранив `TRUSTED_PROXIES=*` (или укажите IP прокси). Для доступа только из локальной сети ограничьте порт через `ufw`.
+
+## Запуск на VM (Debian 13) без Docker
 
 Приложение рассчитано на одну виртуальную машину и доступ только из локальной сети. Код, данные и бэкапы разнесены по каталогам:
 
@@ -380,9 +468,7 @@ routes/web.php                       # редирект / -> /admin
 - `/etc/equipment-tracker` — `.env` с `APP_KEY`;
 - `/var/backups/equipment-tracker` — резервные копии.
 
-Рекомендуемая схема — Caddy + php-fpm (`deploy/caddy/Caddyfile`). Альтернатива — `artisan serve` под systemd (`deploy/systemd/equipment-tracker.service`).
-
-Подробная инструкция: [`deploy/systemd/README.md`](deploy/systemd/README.md).
+Нативная схема — Caddy + php-fpm (`deploy/caddy/Caddyfile`) или `artisan serve` под systemd. Подробная инструкция: [`deploy/systemd/README.md`](deploy/systemd/README.md).
 
 Обновление после первичной настройки:
 
@@ -398,11 +484,12 @@ routes/web.php                       # редирект / -> /admin
 composer run dev             # сервер + очередь + логи + Vite
 php artisan serve            # только Laravel-сервер
 php artisan queue:work       # воркер очереди для импорта/экспорта
+php artisan app:create-admin admin@example.com  # администратор (пароль запросится)
 npm run dev                  # только Vite
 npm run build                # production-сборка фронтенда
 php artisan migrate          # применить миграции
-php artisan db:seed          # демо-данные
-php artisan migrate:fresh --seed  # пересоздать БД с демо-данными
+php artisan db:seed          # демо-данные (не выполняются в production)
+php artisan migrate:fresh --seed  # пересоздать БД с демо-данными (не для production!)
 php artisan test             # тесты
 vendor/bin/pint              # форматирование PHP
 ```
@@ -411,7 +498,7 @@ vendor/bin/pint              # форматирование PHP
 
 - Нет ролей и разграничения прав: любой авторизованный пользователь имеет полный доступ к панели.
 - Нет журнала движений склада: хранится текущий остаток и количество, использованное в обслуживаниях.
-- Демо-сидер не идемпотентен.
+- Импорт обслуживаний не списывает расходники со склада — для списания используйте создание/редактирование обслуживания в интерфейсе.
 - Панель одна; отдельного API или клиентского приложения нет.
 
 ## Возможные направления развития
@@ -420,4 +507,5 @@ vendor/bin/pint              # форматирование PHP
 - Журнал движений склада (приход, списание, возврат).
 - Статусы оборудования: на складе, выдано, в ремонте, списано.
 - Уведомления о низком остатке расходников.
-- Импорт и экспорт оборудования и расходников.
+- Импорт обслуживаний с расходниками.
+- Журнал действий пользователей (аудит).

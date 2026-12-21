@@ -5,12 +5,14 @@
 #
 # Переопределяемые переменные:
 #   APP_DIR        /var/www/equipment-tracker
+#   ENV_FILE       $APP_DIR/.env (в Docker можно указать смонтированный файл)
 #   BACKUP_DIR     /var/backups/equipment-tracker
 #   RETENTION_DAYS 30
 
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/var/www/equipment-tracker}"
+ENV_FILE="${ENV_FILE:-$APP_DIR/.env}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/equipment-tracker}"
 RETENTION_DAYS="${RETENTION_DAYS:-30}"
 
@@ -26,16 +28,20 @@ fi
 
 chmod 700 "$BACKUP_DIR"
 
-env_file="$APP_DIR/.env"
-if [ ! -r "$env_file" ]; then
-    log "Не могу прочитать $env_file"
+env_file="$ENV_FILE"
+if [ ! -r "$env_file" ] && [ -z "${DB_CONNECTION:-}" ] && [ -z "${DB_DATABASE:-}" ]; then
+    log "Не могу прочитать $env_file и не заданы переменные окружения DB_CONNECTION/DB_DATABASE"
     exit 1
 fi
 
 get_env() {
-    sed -n "s/^$1=//p" "$env_file" \
-        | tail -n 1 \
-        | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+    if [ -r "$env_file" ]; then
+        sed -n "s/^$1=//p" "$env_file" \
+            | tail -n 1 \
+            | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+    else
+        printenv "$1" 2>/dev/null || true
+    fi
 }
 
 connection="$(get_env DB_CONNECTION)"
@@ -74,8 +80,12 @@ fi
 log "База: $target ($(du -h "$target" | cut -f1))"
 
 # .env нужен для восстановления: без APP_KEY часть данных не расшифровать.
-cp "$env_file" "$BACKUP_DIR/env-$stamp"
-chmod 600 "$BACKUP_DIR/env-$stamp"
+if [ -r "$env_file" ]; then
+    cp "$env_file" "$BACKUP_DIR/env-$stamp"
+    chmod 600 "$BACKUP_DIR/env-$stamp"
+else
+    log "Файл окружения недоступен, сохранён только снимок базы"
+fi
 
 find "$BACKUP_DIR" -maxdepth 1 -type f \
     \( -name 'database-*.sqlite' -o -name 'env-*' \) \

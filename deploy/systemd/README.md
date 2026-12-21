@@ -1,6 +1,8 @@
-# Запуск EquipmentTracker на Debian 13 (локальная сеть)
+# Запуск EquipmentTracker на Debian 13 без Docker (локальная сеть)
 
 Инструкция для одной виртуальной машины и одного пользователя. Приложение доступно только из локальной сети, без публичного интернета.
+
+Если нужен более простой и воспроизводимый деплой, используйте Docker Compose из основного `README.md` (`./deploy/docker/init.sh`, затем `docker compose up -d --build`). Эта инструкция — нативный вариант без Docker.
 
 Есть две схемы на выбор:
 
@@ -178,7 +180,7 @@ sudo ln -s /etc/equipment-tracker/.env .env
 ```bash
 composer install --no-dev --optimize-autoloader
 
-npm install
+npm ci
 npm run build
 ```
 
@@ -229,11 +231,10 @@ ls -l /run/php/php8.4-fpm.sock     # srw-rw---- www-data www-data
 ```bash
 sudo -u www-data php artisan key:generate
 sudo -u www-data php artisan migrate --force
-
-sudo -u www-data php artisan tinker --execute='\App\Models\User::updateOrCreate(["email" => "admin@example.com"], ["name" => "Администратор", "password" => \Illuminate\Support\Facades\Hash::make("СМЕНИТЕ_ПАРОЛЬ")]);'
+sudo -u www-data php artisan app:create-admin admin@example.com --name="Администратор"
 ```
 
-Замените e-mail и пароль. `APP_KEY` после этого не меняйте: его смена ломает сессии и Livewire-снапшоты. Копия ключа хранится в бэкапе `.env`.
+Команда запросит пароль (минимум 8 символов). Замените e-mail; при необходимости можно передать `--password`, но интерактивный ввод безопаснее. `APP_KEY` после этого не меняйте: его смена ломает сессии и Livewire-снапшоты. Копия ключа хранится в бэкапе `.env`.
 
 ---
 
@@ -309,7 +310,7 @@ cd /var/www/equipment-tracker
 ./deploy/deploy.sh
 ```
 
-Скрипт по шагам: бэкап базы → режим обслуживания → `git reset --hard` на `origin/main` → `composer install` → `npm install && npm run build` → миграции → оптимизация → перезагрузка php-fpm → выход из обслуживания → проверка `/up`. При любой ошибке приложение автоматически возвращается в рабочий режим.
+Скрипт по шагам: бэкап базы → режим обслуживания → `git reset --hard` на `origin/main` → `composer install` → `npm ci && npm run build` → миграции → оптимизация → перезагрузка php-fpm → выход из обслуживания → проверка `/up`. При любой ошибке приложение автоматически возвращается в рабочий режим.
 
 `git reset --hard` отбрасывает локальные правки в каталоге кода — не редактируйте файлы проекта на VM, все изменения идут через репозиторий.
 
@@ -384,8 +385,13 @@ sudo systemctl enable --now equipment-tracker-worker
 1. В Caddyfile замените адрес сайта на `https://tracker.lan` и добавьте `tls internal`.
 2. Добавьте `tracker.lan` в локальный DNS или в `/etc/hosts` на клиентах.
 3. Установите корневой сертификат Caddy на клиентские устройства: `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt`.
-4. Поставьте `APP_URL=https://tracker.lan`.
-5. В `bootstrap/app.php` добавьте `$middleware->trustProxies(at: '*')` и убедитесь, что php-fpm получает `HTTPS=on` (в `php_fastcgi` можно указать `env HTTPS on`).
+4. В `/etc/equipment-tracker/.env` задайте:
+   ```dotenv
+   APP_URL=https://tracker.lan
+   TRUSTED_PROXIES=*
+   SESSION_SECURE_COOKIE=true
+   ```
+5. Убедитесь, что php-fpm получает `HTTPS=on` (в `php_fastcgi` можно указать `env HTTPS on`), и пересоберите кеш: `sudo -u www-data php artisan optimize`.
 6. Откройте 443 вместо 80 в ufw.
 
 ---
