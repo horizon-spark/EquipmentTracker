@@ -11,7 +11,7 @@ services:
       target: app
     image: equipment-tracker-app:latest
     restart: unless-stopped
-    env_file: .env
+    env_file: .env.docker
     logging: *default-logging
     volumes:
       - db_data:/var/lib/equipment-tracker
@@ -29,7 +29,7 @@ services:
     image: equipment-tracker-app:latest
     restart: unless-stopped
     user: "www-data"
-    env_file: .env
+    env_file: .env.docker
     logging: *default-logging
     depends_on:
       app:
@@ -62,7 +62,7 @@ services:
   backup:
     image: equipment-tracker-app:latest
     restart: unless-stopped
-    env_file: .env
+    env_file: .env.docker
     logging: *default-logging
     environment:
       APP_DIR: /var/www/html
@@ -73,7 +73,7 @@ services:
       app:
         condition: service_healthy
     volumes:
-      - ./.env:/etc/equipment-tracker/.env:ro
+      - ./.env.docker:/etc/equipment-tracker/.env:ro
       - db_data:/var/lib/equipment-tracker
       - backup_data:/var/backups/equipment-tracker
 

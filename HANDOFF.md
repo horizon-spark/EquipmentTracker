@@ -67,30 +67,32 @@ Dev-доступ: `test@example.com` / `password` (создаётся тольк
 
 ```bash
 ./deploy/docker/init.sh
-# поправьте APP_URL и APP_PORT в .env при необходимости
-docker compose up -d --build
-docker compose exec app php artisan app:create-admin admin@example.com --name="Администратор"
+# поправьте APP_URL и APP_PORT в .env.docker при необходимости
+./deploy/docker/compose.sh up -d --build
+./deploy/docker/compose.sh exec app php artisan app:create-admin admin@example.com --name="Администратор"
 ```
+
+Docker использует отдельный файл `.env.docker`, чтобы не конфликтовать с локальным `.env` для разработки. `deploy/docker/compose.sh` запускает `docker compose --env-file .env.docker`.
 
 - `app` — PHP-FPM, при старте выполняет `package:discover`, миграции, `optimize`, `filament:optimize`.
 - `web` — Caddy, публикует порт `${APP_PORT:-80}`.
 - `worker` — `queue:work` для CSV-импорта/экспорта.
-- `backup` — раз в `BACKUP_INTERVAL` секунд (по умолчанию 86400) делает снимок SQLite и `.env` в том `backup_data`.
+- `backup` — раз в `BACKUP_INTERVAL` секунд (по умолчанию 86400) делает снимок SQLite и `.env.docker` в том `backup_data`.
 
-Тома: `db_data`, `storage_data`, `bootstrap_cache`, `backup_data`. **Не используйте `docker compose down -v` на рабочем сервере** — это удалит базу и бэкапы.
+Тома: `db_data`, `storage_data`, `bootstrap_cache`, `backup_data`. **Не используйте `compose.sh down -v` на рабочем сервере** — это удалит базу и бэкапы.
 
 Обновление:
 
 ```bash
 git pull
-docker compose up -d --build
+./deploy/docker/compose.sh up -d --build
 ```
 
 При старте миграции применяются автоматически. Перед обновлением можно сделать бэкап вручную:
 
 ```bash
-docker compose exec backup bash /var/www/html/deploy/backup.sh
-docker compose cp backup:/var/backups/equipment-tracker ./backups
+./deploy/docker/compose.sh exec backup bash /var/www/html/deploy/backup.sh
+./deploy/docker/compose.sh cp backup:/var/backups/equipment-tracker ./backups
 ```
 
 ## Запуск на VM (Debian 13) без Docker
@@ -168,14 +170,14 @@ README.md
 ## Важные нюансы
 
 - **Не перезаписывайте** `database/database.sqlite`, `.env` и `storage/` при обновлении.
-- **Docker:** `.env` лежит на хосте и передаётся сервисам; `APP_KEY` должен оставаться неизменным. Не удаляйте тома `down -v`.
+- **Docker:** `.env.docker` лежит на хосте и передаётся сервисам; `APP_KEY` должен оставаться неизменным. Не удаляйте тома `down -v`. Локальный `.env` для разработки в Docker не используется.
 - **Нативная установка:** база и `.env` вынесены из каталога кода (`/var/lib/equipment-tracker`, `/etc/equipment-tracker`).
 - `APP_KEY` должен оставаться неизменным. Смена ключа ломает сессии и Livewire-снапшоты.
 - `CorruptComponentPayloadException` обычно означает старую вкладку от другого экземпляра приложения с другим `APP_KEY`; помогает закрыть вкладку/почистить cookies.
 - `php artisan migrate:fresh --seed` **удаляет все данные** и заливает демо-данные. Для production не использовать.
 - `DatabaseSeeder` в production ничего не делает; администратора создавайте через `php artisan app:create-admin`.
 - `artisan serve` подходит для одного пользователя в локальной сети, но не для публичного интернета. Для внешнего доступа используйте reverse-proxy с HTTPS (Caddy/Nginx).
-- В Docker без `--build` изменения кода не попадут в образ: после `git pull` выполняйте `docker compose up -d --build`.
+- В Docker без `--build` изменения кода не попадут в образ: после `git pull` выполняйте `./deploy/docker/compose.sh up -d --build`.
 
 ## Ограничения
 
