@@ -67,6 +67,7 @@ Dev-доступ: `test@example.com` / `password` (создаётся тольк
 
 ```bash
 ./deploy/docker/init.sh
+# если .env ещё не было, он создаётся из .env.example с production-настройками
 # поправьте APP_URL и APP_PORT в .env при необходимости
 docker compose up -d --build
 docker compose exec app php artisan app:create-admin admin@example.com --name="Администратор"

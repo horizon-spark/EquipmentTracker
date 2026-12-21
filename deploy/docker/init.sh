@@ -6,11 +6,34 @@ project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$project_dir"
 
 env_file=".env"
+created=0
+
+set_env() {
+    local key="$1"
+    local value="$2"
+
+    if grep -qE "^${key}=" "$env_file"; then
+        sed -i "s|^${key}=.*|${key}=${value}|" "$env_file"
+    else
+        printf '\n%s=%s\n' "$key" "$value" >> "$env_file"
+    fi
+}
 
 if [ ! -f "$env_file" ]; then
-    cp .env.docker.example "$env_file"
+    cp .env.example "$env_file"
     chmod 600 "$env_file"
-    echo "Создан $env_file из .env.docker.example"
+    created=1
+
+    set_env APP_ENV production
+    set_env APP_DEBUG false
+    set_env APP_URL http://localhost
+    set_env SESSION_DRIVER file
+    set_env SESSION_LIFETIME 480
+    set_env CACHE_STORE file
+    set_env LOG_LEVEL warning
+    set_env TRUSTED_PROXIES '*'
+
+    echo "Создан $env_file из .env.example с production-настройками для Docker"
 fi
 
 if grep -qE '^APP_KEY=[[:space:]]*$' "$env_file"; then
@@ -29,8 +52,8 @@ if ! grep -qE '^APP_KEY=.+' "$env_file"; then
     exit 1
 fi
 
-if ! grep -qE '^APP_ENV=production$' "$env_file"; then
-    echo "Внимание: в $env_file установлен APP_ENV не production — проверьте настройки перед боевым запуском."
+if [ "$created" = "0" ] && ! grep -qE '^APP_ENV=production$' "$env_file"; then
+    echo "Внимание: в существующем $env_file установлен APP_ENV не production — проверьте настройки перед боевым запуском."
 fi
 
 echo "Готово. Проверьте APP_URL и APP_PORT в $env_file, затем выполните:"

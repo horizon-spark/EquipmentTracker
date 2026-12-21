@@ -420,7 +420,7 @@ package-lock.json                    # зафиксированные верси
 git clone <URL-репозитория> EquipmentTracker
 cd EquipmentTracker
 
-# Создаёт .env из .env.docker.example (если файла ещё нет) и генерирует APP_KEY
+# Создаёт .env из .env.example (если файла ещё нет), выставляет production-настройки и генерирует APP_KEY
 ./deploy/docker/init.sh
 
 # При необходимости поправьте APP_URL и APP_PORT в .env
