@@ -141,11 +141,18 @@ APP_LOCALE=ru
 APP_FALLBACK_LOCALE=ru
 APP_FAKER_LOCALE=ru_RU
 
+LOG_CHANNEL=stack
+LOG_STACK=daily
+LOG_DAILY_DAYS=14
+LOG_LEVEL=warning
+
 # IP reverse-proxy через запятую или *; нужно за Caddy/Nginx с HTTPS.
 TRUSTED_PROXIES=
 
 DB_CONNECTION=sqlite
 ```
+
+Логи Laravel по умолчанию ротируются ежедневно (`LOG_STACK=daily`) и хранятся `LOG_DAILY_DAYS` дней (по умолчанию 14).
 
 Для SQLite база находится в `database/database.sqlite` и не попадает в git. Для PostgreSQL или MySQL измените блок `DB_*` и создайте базу вручную.
 
@@ -436,6 +443,8 @@ docker compose exec app php artisan app:create-admin admin@example.com --name="�
 | `backup` | Ежедневный снимок SQLite и `.env` в том `backup_data` |
 
 Данные хранятся в именованных томах: `db_data` (SQLite), `storage_data`, `bootstrap_cache` и `backup_data` (резервные копии). Файл `.env` с `APP_KEY` остаётся на хосте — не удаляйте его и не используйте `docker compose down -v` на рабочем сервере, иначе тома с базой и бэкапами будут удалены.
+
+Логи Laravel ротируются ежедневно и хранятся 14 дней (`LOG_STACK=daily`, `LOG_DAILY_DAYS=14`). Логи Docker-контейнеров ограничены: не более 3 файлов по 10 МБ на сервис.
 
 Полезные команды:
 

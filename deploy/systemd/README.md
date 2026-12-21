@@ -331,6 +331,8 @@ HEALTH_URL=http://127.0.0.1:8000/up \
 sudo -u www-data php artisan optimize
 ```
 
+Логи приложения по умолчанию пишутся в `storage/logs/` по дням и хранятся 14 дней (`LOG_STACK=daily`, `LOG_DAILY_DAYS=14`). Логи Caddy и systemd хранятся в journald и ротируются средствами systemd.
+
 ---
 
 ## 12. Откат

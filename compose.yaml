@@ -1,3 +1,9 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   app:
     build:
@@ -6,6 +12,7 @@ services:
     image: equipment-tracker-app:latest
     restart: unless-stopped
     env_file: .env
+    logging: *default-logging
     volumes:
       - db_data:/var/lib/equipment-tracker
       - storage_data:/var/www/html/storage
@@ -23,6 +30,7 @@ services:
     restart: unless-stopped
     user: "www-data"
     env_file: .env
+    logging: *default-logging
     depends_on:
       app:
         condition: service_healthy
@@ -44,6 +52,7 @@ services:
       target: web
     image: equipment-tracker-web:latest
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       app:
         condition: service_healthy
@@ -54,6 +63,7 @@ services:
     image: equipment-tracker-app:latest
     restart: unless-stopped
     env_file: .env
+    logging: *default-logging
     environment:
       APP_DIR: /var/www/html
       ENV_FILE: /etc/equipment-tracker/.env

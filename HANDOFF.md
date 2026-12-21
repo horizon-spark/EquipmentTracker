@@ -23,6 +23,7 @@
   - демо-сидер идемпотентен;
   - `DatabaseSeeder` не создаёт демо-данные при `APP_ENV=production`;
   - поддержка `TRUSTED_PROXIES` для работы за reverse-proxy (Caddy/Nginx);
+  - ротация логов: Laravel `LOG_STACK=daily` (`LOG_DAILY_DAYS=14`), Docker-логи ограничены 3×10 МБ на сервис;
   - Docker: `Dockerfile` (multi-stage app + web), `compose.yaml`, `deploy/docker/` (`init.sh`, entrypoint, Caddy, PHP-конфиг, бэкап);
   - нативный деплой на Debian VM: Caddy + php-fpm + systemd, `deploy/deploy.sh`, `deploy/backup.sh`, таймер бэкапов.
 
