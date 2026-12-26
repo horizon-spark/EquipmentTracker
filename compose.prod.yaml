@@ -1,0 +1,19 @@
+# Production-override для запуска за общим edge-Caddy (infra).
+# Использование:
+#   docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+#
+# Порт 80 на хост не публикуется (его занимает edge-Caddy), а web-сервис
+# подключается к внешней сети edge с уникальным alias equipment-tracker-web.
+
+services:
+  web:
+    ports: !reset []
+    networks:
+      default: {}
+      edge:
+        aliases:
+          - equipment-tracker-web
+
+networks:
+  edge:
+    external: true
