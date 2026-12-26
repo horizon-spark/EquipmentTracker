@@ -25,7 +25,12 @@
 	}
 	respond @notIndexPhp 404
 
-	php_fastcgi app:9000
+	php_fastcgi app:9000 {
+		# За edge-Caddy (TLS снаружи) сохраняем исходный протокол клиента,
+		# иначе внутренний Caddy перезапишет X-Forwarded-Proto на http
+		# и Laravel начнёт генерировать http-ссылки на ассеты.
+		header_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}
+	}
 
 	file_server
 }
