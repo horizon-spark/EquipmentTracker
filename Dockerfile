@@ -75,9 +75,6 @@ COPY --from=vendor /app/vendor ./vendor
 COPY . .
 COPY --from=assets /app/public/build ./public/build
 
-# Публикуем статические JS/CSS/шрифты Filament в public/ (они не хранятся в git).
-RUN php artisan filament:assets --no-interaction
-
 COPY deploy/docker/php.ini /usr/local/etc/php/conf.d/99-app.ini
 COPY deploy/docker/zzz-app.conf /usr/local/etc/php-fpm.d/zzz-app.conf
 COPY deploy/docker/entrypoint.sh deploy/docker/backup-entrypoint.sh deploy/docker/healthcheck.sh /usr/local/bin/
