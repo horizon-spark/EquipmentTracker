@@ -79,6 +79,8 @@ COPY deploy/docker/php.ini /usr/local/etc/php/conf.d/99-app.ini
 COPY deploy/docker/zzz-app.conf /usr/local/etc/php-fpm.d/zzz-app.conf
 COPY deploy/docker/entrypoint.sh deploy/docker/backup-entrypoint.sh deploy/docker/healthcheck.sh /usr/local/bin/
 
+# Публикуем статические JS/CSS/шрифты Filament в public/ (они не хранятся в git).
+# Команда запускается после создания каталогов storage: они исключены из build-контекста.
 RUN chmod +x \
         /usr/local/bin/entrypoint.sh \
         /usr/local/bin/backup-entrypoint.sh \
@@ -91,6 +93,8 @@ RUN chmod +x \
         storage/app/public \
         storage/app/private \
         bootstrap/cache \
+    && chown -R www-data:www-data storage bootstrap/cache \
+    && php artisan filament:assets --no-interaction \
     && chown -R www-data:www-data storage bootstrap/cache
 
 EXPOSE 9000
