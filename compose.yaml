@@ -52,6 +52,25 @@ services:
       - --timeout=120
     stop_grace_period: 30s
 
+  scheduler:
+    image: equipment-tracker-app:latest
+    restart: unless-stopped
+    user: "www-data"
+    env_file: .env
+    environment: *db-environment
+    logging: *default-logging
+    depends_on:
+      app:
+        condition: service_healthy
+    volumes:
+      - db_data:/var/lib/equipment-tracker
+      - storage_data:/var/www/html/storage
+      - bootstrap_cache:/var/www/html/bootstrap/cache
+    entrypoint: ["php", "artisan"]
+    command:
+      - schedule:work
+    stop_grace_period: 30s
+
   web:
     build:
       context: .
