@@ -8,7 +8,7 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Validator;
 
-#[Signature('app:create-admin {email : E-mail администратора} {--name=Администратор : Имя администратора} {--password= : Пароль (если не указан, будет запрошен)}')]
+#[Signature('app:create-admin {email : E-mail администратора} {--name=Администратор : Имя администратора} {--password= : Пароль (если не указан, будет запрошен)} {--demo : Ограничить учётную запись до просмотра (демо-пользователь)}')]
 #[Description('Создаёт или обновляет учётную запись администратора')]
 class CreateAdminCommand extends Command
 {
@@ -61,6 +61,7 @@ class CreateAdminCommand extends Command
             [
                 'name' => $name,
                 'password' => $password,
+                'is_demo' => (bool) $this->option('demo'),
             ],
         );
 

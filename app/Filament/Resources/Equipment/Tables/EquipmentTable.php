@@ -107,7 +107,8 @@ class EquipmentTable
                     ->label('Экспорт CSV')
                     ->modalHeading('Экспорт оборудования')
                     ->icon(Heroicon::OutlinedArrowDownTray)
-                    ->exporter(EquipmentExporter::class),
+                    ->exporter(EquipmentExporter::class)
+                    ->authorize('modify-data'),
 
                 BulkActionGroup::make([
                     DeleteBulkAction::make(),

@@ -21,7 +21,8 @@ class ListEmployees extends ListRecords
                 ->modalHeading('Импорт сотрудников')
                 ->icon(Heroicon::OutlinedArrowUpTray)
                 ->modalDescription('Загрузите CSV-файл и сопоставьте его колонки с полями.')
-                ->importer(EmployeeImporter::class),
+                ->importer(EmployeeImporter::class)
+                ->authorize('modify-data'),
             CreateAction::make(),
         ];
     }

@@ -55,4 +55,18 @@ class CreateAdminCommandTest extends TestCase
 
         $this->assertDatabaseCount('users', 0);
     }
+
+    public function test_it_can_create_a_read_only_demo_user(): void
+    {
+        $this->artisan('app:create-admin', [
+            'email' => 'demo@example.com',
+            '--name' => 'Демо',
+            '--password' => 'secret-password',
+            '--demo' => true,
+        ])->assertSuccessful();
+
+        $user = User::query()->where('email', 'demo@example.com')->firstOrFail();
+
+        $this->assertTrue($user->isDemo());
+    }
 }

@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Services\RelationManagers;
 
 use App\Models\Supply;
+use App\Models\User;
 use Filament\Actions\AttachAction;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DetachAction;
@@ -23,6 +24,13 @@ class SuppliesRelationManager extends RelationManager
     protected static ?string $title = 'Расходники';
 
     protected static ?string $recordTitleAttribute = 'name_supplies';
+
+    public function isReadOnly(): bool
+    {
+        $user = auth()->user();
+
+        return ($user instanceof User && $user->isDemo()) || parent::isReadOnly();
+    }
 
     /**
      * Форма для РЕДАКТИРОВАНИЯ pivot-записи.

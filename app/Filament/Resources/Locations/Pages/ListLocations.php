@@ -21,7 +21,8 @@ class ListLocations extends ListRecords
                 ->modalHeading('Импорт локаций')
                 ->icon(Heroicon::OutlinedArrowUpTray)
                 ->modalDescription('Загрузите CSV-файл и сопоставьте его колонки с полями.')
-                ->importer(LocationImporter::class),
+                ->importer(LocationImporter::class)
+                ->authorize('modify-data'),
             CreateAction::make(),
         ];
     }

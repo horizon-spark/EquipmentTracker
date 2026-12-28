@@ -98,7 +98,8 @@ class EmployeesTable
                     ->label('Экспорт CSV')
                     ->modalHeading('Экспорт сотрудников')
                     ->icon(Heroicon::OutlinedArrowDownTray)
-                    ->exporter(EmployeeExporter::class),
+                    ->exporter(EmployeeExporter::class)
+                    ->authorize('modify-data'),
 
                 BulkActionGroup::make([
                     DeleteBulkAction::make(),

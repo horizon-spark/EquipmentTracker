@@ -132,7 +132,8 @@ class ServicesTable
                     ->label('Экспорт CSV')
                     ->modalHeading('Экспорт обслуживаний')
                     ->icon(Heroicon::OutlinedArrowDownTray)
-                    ->exporter(ServiceExporter::class),
+                    ->exporter(ServiceExporter::class)
+                    ->authorize('modify-data'),
 
                 BulkActionGroup::make([
                     DeleteBulkAction::make(),

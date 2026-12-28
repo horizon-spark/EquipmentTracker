@@ -63,6 +63,7 @@ class ResetDemoDataCommand extends Command
                     [
                         'name' => (string) config('demo.user.name', 'Демо'),
                         'password' => (string) $password,
+                        'is_demo' => true,
                     ],
                 );
             }

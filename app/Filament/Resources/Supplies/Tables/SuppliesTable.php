@@ -39,7 +39,8 @@ class SuppliesTable
                     ->label('Экспорт CSV')
                     ->modalHeading('Экспорт расходников')
                     ->icon(Heroicon::OutlinedArrowDownTray)
-                    ->exporter(SupplyExporter::class),
+                    ->exporter(SupplyExporter::class)
+                    ->authorize('modify-data'),
 
                 BulkActionGroup::make([
                     DeleteBulkAction::make(),

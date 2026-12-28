@@ -21,7 +21,8 @@ class ListEquipment extends ListRecords
                 ->modalHeading('Импорт оборудования')
                 ->icon(Heroicon::OutlinedArrowUpTray)
                 ->modalDescription('Загрузите CSV-файл и сопоставьте его колонки с полями.')
-                ->importer(EquipmentImporter::class),
+                ->importer(EquipmentImporter::class)
+                ->authorize('modify-data'),
             CreateAction::make(),
         ];
     }

@@ -70,6 +70,7 @@ class ResetDemoDataCommandTest extends TestCase
 
         $this->assertSame('Демо-пользователь', $user->name);
         $this->assertTrue(Hash::check('demo-password', $user->password));
+        $this->assertTrue($user->isDemo());
     }
 
     public function test_it_requires_confirmation_without_force_option(): void

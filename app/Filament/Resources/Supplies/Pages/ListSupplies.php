@@ -21,7 +21,8 @@ class ListSupplies extends ListRecords
                 ->modalHeading('Импорт расходников')
                 ->icon(Heroicon::OutlinedArrowUpTray)
                 ->modalDescription('Загрузите CSV-файл и сопоставьте его колонки с полями.')
-                ->importer(SupplyImporter::class),
+                ->importer(SupplyImporter::class)
+                ->authorize('modify-data'),
             CreateAction::make(),
         ];
     }

@@ -21,7 +21,8 @@ class ListServices extends ListRecords
                 ->modalHeading('Импорт обслуживаний')
                 ->icon(Heroicon::OutlinedArrowUpTray)
                 ->modalDescription('Загрузите CSV-файл и сопоставьте его колонки с полями. Расходники при импорте обслуживаний не списываются.')
-                ->importer(ServiceImporter::class),
+                ->importer(ServiceImporter::class)
+                ->authorize('modify-data'),
             CreateAction::make(),
         ];
     }

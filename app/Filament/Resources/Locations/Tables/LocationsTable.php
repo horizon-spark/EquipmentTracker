@@ -67,7 +67,8 @@ class LocationsTable
                     ->label('Экспорт CSV')
                     ->modalHeading('Экспорт локаций')
                     ->icon(Heroicon::OutlinedArrowDownTray)
-                    ->exporter(LocationExporter::class),
+                    ->exporter(LocationExporter::class)
+                    ->authorize('modify-data'),
 
                 BulkActionGroup::make([
                     DeleteBulkAction::make(),
